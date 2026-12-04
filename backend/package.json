@@ -1,0 +1,15 @@
+{
+  "name": "contineo-attendance-backend",
+  "version": "1.0.0",
+  "description": "Unified backend and shared database API for WP1 (Student App) and WP2 (Faculty App)",
+  "type": "module",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "seed": "node src/db/seed.js",
+    "test": "node --test tests/*.test.js"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  }
+}

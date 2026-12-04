@@ -1,0 +1,104 @@
+import 'package:flutter/foundation.dart';
+import '../models/student_model.dart';
+import '../utils/constants.dart';
+
+class RegistrationDraftProvider extends ChangeNotifier {
+  static const List<String> _posePrompts = [
+    'Look straight at the camera',
+    'Turn slightly left (10-15°)',
+    'Turn slightly right (10-15°)',
+  ];
+
+  String _name = '';
+  String _usn = '';
+  String _email = '';
+  bool _consentGranted = false;
+  DateTime? _consentTimestamp;
+  late List<CapturedPhotoSlot> _slots = _createEmptySlots();
+
+  String get name => _name;
+  String get usn => _usn;
+  String get email => _email;
+  bool get consentGranted => _consentGranted;
+  DateTime? get consentTimestamp => _consentTimestamp;
+  List<CapturedPhotoSlot> get slots => List.unmodifiable(_slots);
+
+  int get validatedCount => _slots.where((s) => s.isValidated).length;
+  int get rejectedCount => _slots.where((s) => s.isRejected).length;
+  bool get isReadyToSubmit =>
+      _consentGranted &&
+      _name.isNotEmpty &&
+      _usn.isNotEmpty &&
+      _email.isNotEmpty &&
+      validatedCount == kRequiredPhotoCount;
+
+  List<List<double>> get collectedFaceVectors => _slots
+      .where((s) => s.isValidated && s.validation?.embeddingVector != null)
+      .map((s) => s.validation!.embeddingVector!)
+      .toList();
+
+  static List<CapturedPhotoSlot> _createEmptySlots() {
+    return List<CapturedPhotoSlot>.generate(
+      kRequiredPhotoCount,
+      (index) => CapturedPhotoSlot(
+        index: index,
+        poseInstruction: _posePrompts[index],
+      ),
+    );
+  }
+
+  void setStudentDetails({
+    required String name,
+    required String usn,
+    required String email,
+    required bool consentGranted,
+  }) {
+    _name = name.trim();
+    _usn = usn.trim().toUpperCase();
+    _email = email.trim().toLowerCase();
+    _consentGranted = consentGranted;
+    _consentTimestamp = consentGranted ? (_consentTimestamp ?? DateTime.now()) : null;
+    notifyListeners();
+  }
+
+  void updatePhotoSlot({
+    required int index,
+    required Uint8List imageBytes,
+    String? filePath,
+    required PhotoValidationResult validation,
+  }) {
+    if (index < 0 || index >= _slots.length) return;
+    _slots[index] = CapturedPhotoSlot(
+      index: index,
+      poseInstruction: _slots[index].poseInstruction,
+      imageBytes: imageBytes,
+      filePath: filePath,
+      validation: validation,
+    );
+    notifyListeners();
+  }
+
+  void clearPhotoSlot(int index) {
+    if (index < 0 || index >= _slots.length) return;
+    _slots[index] = CapturedPhotoSlot(
+      index: index,
+      poseInstruction: _slots[index].poseInstruction,
+    );
+    notifyListeners();
+  }
+
+  int nextPendingSlotIndex() {
+    final idx = _slots.indexWhere((s) => !s.isValidated);
+    return idx == -1 ? 0 : idx;
+  }
+
+  void reset() {
+    _name = '';
+    _usn = '';
+    _email = '';
+    _consentGranted = false;
+    _consentTimestamp = null;
+    _slots = _createEmptySlots();
+    notifyListeners();
+  }
+}

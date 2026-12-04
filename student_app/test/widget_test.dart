@@ -1,0 +1,338 @@
+import 'dart:convert';
+import 'dart:math' as math;
+import 'dart:typed_data';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:image/image.dart' as img;
+import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:student_enrolment/app.dart';
+import 'package:student_enrolment/models/student_model.dart';
+import 'package:student_enrolment/routes/router.dart';
+import 'package:student_enrolment/services/photo_validation_service.dart';
+import 'package:student_enrolment/services/registration_draft_provider.dart';
+import 'package:student_enrolment/services/student_api_service.dart';
+
+class FakeFaceDetector implements FaceDetectionProvider {
+  final List<DetectedFaceRegion> facesToReturn;
+  FakeFaceDetector(this.facesToReturn);
+
+  @override
+  Future<List<DetectedFaceRegion>> detectFaces({
+    required Uint8List imageBytes,
+    String? filePath,
+  }) async {
+    return facesToReturn;
+  }
+
+  @override
+  Future<void> dispose() async {}
+}
+
+Uint8List buildSyntheticImageBytes({
+  int width = 320,
+  int height = 320,
+  bool flatDark = false,
+}) {
+  final image = img.Image(width: width, height: height);
+  for (int y = 0; y < height; y++) {
+    for (int x = 0; x < width; x++) {
+      if (flatDark) {
+        image.setPixelRgb(x, y, 5, 5, 5);
+      } else {
+        final checker = ((x ~/ 8) + (y ~/ 8)) % 2 == 0 ? 190 : 75;
+        final grad = ((x * 40) ~/ width);
+        image.setPixelRgb(x, y, checker, grad + 90, 140);
+      }
+    }
+  }
+  return Uint8List.fromList(img.encodeJpg(image, quality: 92));
+}
+
+void main() {
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+  });
+
+  group('PhotoValidationService (Step 4 & Embedding Generation)', () {
+    test('rejects dark/low-contrast images', () async {
+      final service = PhotoValidationService(
+        faceDetector: FakeFaceDetector(const [
+          DetectedFaceRegion(left: 60, top: 60, width: 160, height: 180),
+        ]),
+      );
+      final darkBytes = buildSyntheticImageBytes(flatDark: true);
+      final result = await service.validateAndExtractEmbedding(
+        imageBytes: darkBytes,
+      );
+
+      expect(result.isValid, isFalse);
+      expect(result.rejectionReasons, isNotEmpty);
+      expect(result.embeddingVector, isNull);
+    });
+
+    test('rejects images with no visible face', () async {
+      final service = PhotoValidationService(
+        faceDetector: FakeFaceDetector(const []),
+      );
+      final validBytes = buildSyntheticImageBytes();
+      final result = await service.validateAndExtractEmbedding(
+        imageBytes: validBytes,
+      );
+
+      expect(result.isValid, isFalse);
+      expect(result.faceDetected, isFalse);
+      expect(result.rejectionReasons.join(' '), contains('No face detected'));
+    });
+
+    test('accepts clear single-face photo and generates L2-normalized 128-D vector',
+        () async {
+      final service = PhotoValidationService(
+        faceDetector: FakeFaceDetector(const [
+          DetectedFaceRegion(left: 70, top: 50, width: 170, height: 200),
+        ]),
+      );
+      final validBytes = buildSyntheticImageBytes();
+      final result = await service.validateAndExtractEmbedding(
+        imageBytes: validBytes,
+      );
+
+      expect(result.isValid, isTrue);
+      expect(result.faceDetected, isTrue);
+      expect(result.faceCount, 1);
+      expect(result.embeddingVector, isNotNull);
+      expect(result.embeddingVector!.length, 128);
+
+      final normSq = result.embeddingVector!
+          .fold<double>(0, (acc, v) => acc + v * v);
+      expect(math.sqrt(normSq), closeTo(1.0, 0.01));
+    });
+  });
+
+  group('RegistrationDraftProvider (3-Photo Progress & Retake)', () {
+    test('tracks 3 validated photos and supports retake clearing', () {
+      final draft = RegistrationDraftProvider();
+      draft.setStudentDetails(
+        name: 'Aarav Sharma',
+        usn: '1CR21CS001',
+        email: 'aarav@contineo.edu',
+        consentGranted: true,
+      );
+
+      final validResult = PhotoValidationResult(
+        isValid: true,
+        width: 320,
+        height: 320,
+        brightness: 120,
+        contrast: 45,
+        sharpnessScore: 120,
+        faceDetected: true,
+        faceCount: 1,
+        rejectionReasons: const [],
+        embeddingVector: List<double>.filled(128, 0.088),
+      );
+
+      for (int i = 0; i < 3; i++) {
+        draft.updatePhotoSlot(
+          index: i,
+          imageBytes: Uint8List.fromList([1, 2, 3]),
+          validation: validResult,
+        );
+      }
+
+      expect(draft.validatedCount, 3);
+      expect(draft.isReadyToSubmit, isTrue);
+
+      draft.clearPhotoSlot(1);
+      expect(draft.validatedCount, 2);
+      expect(draft.isReadyToSubmit, isFalse);
+      expect(draft.nextPendingSlotIndex(), 1);
+    });
+  });
+
+  group('WP1 End-to-End UI Workflow', () {
+    testWidgets('Step 1 Login -> Step 7 View My Data displays student profile',
+        (WidgetTester tester) async {
+      final mockClient = MockClient((request) async {
+        if (request.url.path.endsWith('/auth/student/login')) {
+          return http.Response(
+            jsonEncode({
+              'token': 'mock.jwt.token',
+              'student': {
+                'student_id': 'stu-001',
+                'name': 'Aarav Sharma',
+                'usn': '1CR21CS001',
+                'email': 'aarav@contineo.edu',
+                'registration_date': '2026-12-02T10:00:00.000Z',
+                'consent_granted': true,
+                'face_vector_dim': 128,
+                'has_face_data': true,
+                'registration_status': 'REGISTERED',
+              },
+            }),
+            200,
+          );
+        }
+        if (request.url.path.contains('/attendance/student/')) {
+          return http.Response(jsonEncode({'records': []}), 200);
+        }
+        return http.Response(jsonEncode({'error': {'message': 'Not found'}}), 404);
+      });
+
+      final apiService = StudentApiService(client: mockClient);
+
+      await tester.pumpWidget(StudentEnrolmentApp(apiService: apiService));
+      expect(find.text('Existing Student Login'), findsOneWidget);
+      expect(find.text('Register as New Student'), findsOneWidget);
+
+      await tester.enterText(
+          find.byType(TextFormField).at(0), 'aarav@contineo.edu');
+      await tester.enterText(find.byType(TextFormField).at(1), '1CR21CS001');
+      await tester.tap(find.text('Login'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('My Registration Data'), findsOneWidget);
+      expect(find.text('Aarav Sharma'), findsNWidgets(2));
+      expect(find.text('1CR21CS001'), findsOneWidget);
+      expect(find.text('aarav@contineo.edu'), findsOneWidget);
+      expect(find.text('REGISTERED'), findsNWidgets(2));
+    });
+
+    testWidgets(
+        'Step 2 Registration blocks without consent and proceeds to Step 3 with consent',
+        (WidgetTester tester) async {
+      final apiService = StudentApiService(
+        client: MockClient((_) async => http.Response('{}', 404)),
+      );
+
+      await tester.pumpWidget(StudentEnrolmentApp(apiService: apiService));
+      await tester.ensureVisible(find.text('Register as New Student'));
+      await tester.tap(find.text('Register as New Student'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Step 2: Student Registration'), findsOneWidget);
+
+      await tester.enterText(find.byType(TextFormField).at(0), 'Diya Nair');
+      await tester.enterText(find.byType(TextFormField).at(1), '1CR21CS999');
+      await tester.enterText(
+          find.byType(TextFormField).at(2), 'diya@contineo.edu');
+
+      // Ensure consent is required before proceeding
+      await tester.ensureVisible(find.text('Continue to 3-Photo Capture'));
+      await tester.tap(find.text('Continue to 3-Photo Capture'));
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('Explicit facial data consent is required'),
+        findsOneWidget,
+      );
+
+      // Grant consent -> proceeds immediately to Step 3 & 4 photo capture
+      await tester.ensureVisible(find.byType(CheckboxListTile));
+      await tester.tap(find.byType(CheckboxListTile));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Continue to 3-Photo Capture'));
+      await tester.tap(find.text('Continue to 3-Photo Capture'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.text('Step 3 & 4: Photos (0/3)'), findsOneWidget);
+    });
+
+    testWidgets(
+        'Step 5 & 6 Duplicate Check & Save Student stores record and opens Step 7',
+        (WidgetTester tester) async {
+      final mockClient = MockClient((request) async {
+        if (request.url.path.endsWith('/students/check-duplicate')) {
+          return http.Response(
+            jsonEncode({
+              'is_duplicate': false,
+              'duplicate_usn': false,
+              'duplicate_email': false,
+              'duplicate_face': false,
+              'reasons': [],
+            }),
+            200,
+          );
+        }
+        if (request.url.path.endsWith('/students/register')) {
+          final body = jsonDecode(request.body) as Map<String, dynamic>;
+          expect((body['face_vectors'] as List).length, 3);
+          return http.Response(
+            jsonEncode({
+              'token': 'student.jwt.token',
+              'student': {
+                'student_id': 'stu-010',
+                'name': body['name'],
+                'usn': body['usn'],
+                'email': body['email'],
+                'registration_date': '2026-12-02T11:00:00.000Z',
+                'consent_granted': true,
+                'face_vector_dim': 128,
+                'has_face_data': true,
+                'registration_status': 'REGISTERED',
+              },
+            }),
+            201,
+          );
+        }
+        if (request.url.path.contains('/attendance/student/')) {
+          return http.Response(jsonEncode({'records': []}), 200);
+        }
+        return http.Response('{}', 404);
+      });
+      final apiService = StudentApiService(client: mockClient);
+
+      final validBytes = buildSyntheticImageBytes();
+      final validator = PhotoValidationService(
+        faceDetector: FakeFaceDetector(const [
+          DetectedFaceRegion(left: 70, top: 50, width: 170, height: 200),
+        ]),
+      );
+      final validation = await validator.validateAndExtractEmbedding(
+        imageBytes: validBytes,
+      );
+      expect(validation.isValid, isTrue);
+
+      await tester.pumpWidget(
+        StudentEnrolmentApp(
+          apiService: apiService,
+          photoValidationService: validator,
+        ),
+      );
+
+      final ctx = tester.element(find.text('Existing Student Login'));
+      final draft = Provider.of<RegistrationDraftProvider>(ctx, listen: false);
+      draft.setStudentDetails(
+        name: 'Rohan Verma',
+        usn: '1CR21CS003',
+        email: 'rohan@contineo.edu',
+        consentGranted: true,
+      );
+      for (int i = 0; i < 3; i++) {
+        draft.updatePhotoSlot(
+          index: i,
+          imageBytes: validBytes,
+          validation: validation,
+        );
+      }
+
+      Navigator.pushNamed(ctx, Routes.reviewSubmit);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Step 5 & 6: Verify & Save'), findsOneWidget);
+      expect(find.text('3 / 3'), findsOneWidget);
+
+      await tester.ensureVisible(
+          find.text('Run Duplicate Check & Save Student'));
+      await tester.tap(find.text('Run Duplicate Check & Save Student'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('My Registration Data'), findsOneWidget);
+      expect(find.text('Rohan Verma'), findsNWidgets(2));
+      expect(find.text('1CR21CS003'), findsOneWidget);
+      expect(find.text('rohan@contineo.edu'), findsOneWidget);
+      expect(find.text('REGISTERED'), findsNWidgets(2));
+    });
+  });
+}
