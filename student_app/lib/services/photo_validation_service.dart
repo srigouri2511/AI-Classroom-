@@ -226,8 +226,10 @@ class PhotoValidationService {
     );
   }
 
-  /// Generates a 128-dimensional L2-normalized spatial + gradient embedding
-  /// from the detected face bounding box (64 spatial luma + 64 edge magnitude).
+  /// Generates a 128-dimensional L2-normalized expression-robust embedding
+  /// from the detected face crop:
+  /// - 64-D Z-normalized 8x8 spatial facial structure
+  /// - 64-D 2x2-quadrant x 16-bin gradient orientation histogram (HOG)
   List<double> _extractFaceEmbedding(img.Image source, DetectedFaceRegion face) {
     final cropX = face.left.floor().clamp(0, source.width - 2);
     final cropY = face.top.floor().clamp(0, source.height - 2);
@@ -241,46 +243,79 @@ class PhotoValidationService {
       width: cropW,
       height: cropH,
     );
-    final grid = img.copyResize(faceCrop, width: 8, height: 8);
 
-    final lumaGrid = List<double>.filled(64, 0);
-    double lumaMean = 0;
-    for (int y = 0; y < 8; y++) {
-      for (int x = 0; x < 8; x++) {
-        final p = grid.getPixel(x, y);
-        final val = 0.299 * p.r + 0.587 * p.g + 0.114 * p.b;
-        lumaGrid[y * 8 + x] = val;
-        lumaMean += val;
+    final patch24 = img.copyResize(faceCrop, width: 24, height: 24);
+    final gray24 = List<double>.filled(24 * 24, 0);
+    double mean = 0;
+    for (int y = 0; y < 24; y++) {
+      for (int x = 0; x < 24; x++) {
+        final p = patch24.getPixel(x, y);
+        final v = 0.299 * p.r + 0.587 * p.g + 0.114 * p.b;
+        gray24[y * 24 + x] = v;
+        mean += v;
       }
     }
-    lumaMean /= 64.0;
+    mean /= gray24.length;
 
-    final rawFeatures = <double>[];
-    for (final val in lumaGrid) {
-      rawFeatures.add(val - lumaMean);
+    double varSum = 0;
+    for (final v in gray24) {
+      final d = v - mean;
+      varSum += d * d;
+    }
+    final stdDev = math.sqrt(varSum / gray24.length);
+    final invStd = stdDev > 1e-6 ? 1.0 / stdDev : 1.0;
+    for (int i = 0; i < gray24.length; i++) {
+      gray24[i] = (gray24[i] - mean) * invStd;
     }
 
-    for (int y = 0; y < 8; y++) {
-      for (int x = 0; x < 8; x++) {
-        final left = lumaGrid[y * 8 + (x > 0 ? x - 1 : x)];
-        final right = lumaGrid[y * 8 + (x < 7 ? x + 1 : x)];
-        final up = lumaGrid[(y > 0 ? y - 1 : y) * 8 + x];
-        final down = lumaGrid[(y < 7 ? y + 1 : y) * 8 + x];
-        final gx = right - left;
-        final gy = down - up;
-        rawFeatures.add(math.sqrt(gx * gx + gy * gy));
+    final features = <double>[];
+
+    // Part 1 (64 dims): 8x8 average-pooled Z-normalized spatial structure
+    for (int gy = 0; gy < 8; gy++) {
+      for (int gx = 0; gx < 8; gx++) {
+        double blockSum = 0;
+        for (int dy = 0; dy < 3; dy++) {
+          for (int dx = 0; dx < 3; dx++) {
+            blockSum += gray24[(gy * 3 + dy) * 24 + (gx * 3 + dx)];
+          }
+        }
+        features.add(blockSum / 9.0);
       }
+    }
+
+    // Part 2 (64 dims): 2x2 quadrants x 16 orientation bins (HOG)
+    final hog = List<double>.filled(64, 0);
+    for (int y = 1; y < 23; y++) {
+      for (int x = 1; x < 23; x++) {
+        final gx = gray24[y * 24 + (x + 1)] - gray24[y * 24 + (x - 1)];
+        final gy = gray24[(y + 1) * 24 + x] - gray24[(y - 1) * 24 + x];
+        final mag = math.sqrt(gx * gx + gy * gy);
+        var angle = math.atan2(gy, gx);
+        if (angle < 0) angle += 2 * math.pi;
+        final bin = ((angle / (2 * math.pi)) * 16).floor().clamp(0, 15);
+        final quad = (y >= 12 ? 2 : 0) + (x >= 12 ? 1 : 0);
+        hog[quad * 16 + bin] += mag;
+      }
+    }
+    // Scale HOG block energy relative to spatial features before joint L2 norm
+    double hogNormSq = 0;
+    for (final v in hog) {
+      hogNormSq += v * v;
+    }
+    final hogScale = hogNormSq > 1e-9 ? 8.0 / math.sqrt(hogNormSq) : 1.0;
+    for (final v in hog) {
+      features.add(v * hogScale);
     }
 
     double sumSq = 0;
-    for (final v in rawFeatures) {
+    for (final v in features) {
       sumSq += v * v;
     }
     final norm = math.sqrt(sumSq);
     if (norm == 0) {
-      return List<double>.filled(rawFeatures.length, 0);
+      return List<double>.filled(features.length, 0);
     }
-    return rawFeatures
+    return features
         .map((v) => double.parse((v / norm).toStringAsFixed(6)))
         .toList();
   }

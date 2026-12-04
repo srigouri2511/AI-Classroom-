@@ -30,21 +30,58 @@ export function similarityToPercentage(similarity) {
 }
 
 /**
- * Evaluates a single probe vector against a student's stored vectors (e.g. front/left/right).
- * Takes the maximum similarity across the enrolled pose embeddings.
+ * Computes the L2-normalized centroid (prototype) embedding across a student's
+ * enrolled expression and pose vectors.
+ */
+export function computeCentroidVector(enrolledVectors) {
+  if (!Array.isArray(enrolledVectors) || enrolledVectors.length === 0) {
+    return null;
+  }
+  const dim = enrolledVectors[0].length;
+  const sum = new Array(dim).fill(0);
+  let count = 0;
+
+  for (const vec of enrolledVectors) {
+    if (!Array.isArray(vec) || vec.length !== dim) continue;
+    for (let i = 0; i < dim; i++) {
+      sum[i] += vec[i];
+    }
+    count++;
+  }
+  if (count === 0) return null;
+
+  let normSq = 0;
+  for (let i = 0; i < dim; i++) {
+    sum[i] /= count;
+    normSq += sum[i] * sum[i];
+  }
+  const norm = Math.sqrt(normSq);
+  if (norm === 0) return null;
+  return sum.map((v) => v / norm);
+}
+
+/**
+ * Evaluates a single probe vector against a student's enrolled expression/pose bank
+ * and trained centroid prototype.
  */
 export function scoreProbeAgainstStudent(probeVector, enrolledVectors) {
-  let bestSim = -1;
+  let bestPoseSim = -1;
   for (const storedVec of enrolledVectors) {
     if (storedVec.length !== probeVector.length) continue;
     const sim = cosineSimilarity(probeVector, storedVec);
-    if (sim > bestSim) {
-      bestSim = sim;
+    if (sim > bestPoseSim) {
+      bestPoseSim = sim;
     }
   }
+
+  const centroid = computeCentroidVector(enrolledVectors);
+  const centroidSim = centroid ? cosineSimilarity(probeVector, centroid) : bestPoseSim;
+  const blended = 0.6 * bestPoseSim + 0.4 * centroidSim;
+  const effectiveSim = Math.max(bestPoseSim, blended);
+
   return {
-    similarity: Number(bestSim.toFixed(6)),
-    match_percentage: similarityToPercentage(bestSim),
+    similarity: Number(effectiveSim.toFixed(6)),
+    match_percentage: similarityToPercentage(effectiveSim),
   };
 }
 
