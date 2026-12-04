@@ -35,8 +35,8 @@ export function validateUsn(usn) {
 }
 
 export function validatePassword(password) {
-  if (typeof password !== 'string' || password.length < 8 || password.length > 128) {
-    throw new ValidationError('password must be between 8 and 128 characters');
+  if (typeof password !== 'string' || password.length < 6 || password.length > 128) {
+    throw new ValidationError('password must be between 6 and 128 characters');
   }
   return password;
 }

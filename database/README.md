@@ -19,6 +19,7 @@ erDiagram
         text name
         text usn UK
         text email UK
+        text password_hash
         text registration_date
         integer consent_granted
         text consent_timestamp

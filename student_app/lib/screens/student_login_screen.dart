@@ -17,14 +17,15 @@ class StudentLoginScreen extends StatefulWidget {
 class _StudentLoginScreenState extends State<StudentLoginScreen> {
   final _formKey = GlobalKey<FormState>();
   final _emailController = TextEditingController();
-  final _usnController = TextEditingController();
+  final _passwordController = TextEditingController();
+  bool _obscurePassword = true;
   bool _isLoading = false;
   String? _errorMessage;
 
   @override
   void dispose() {
     _emailController.dispose();
-    _usnController.dispose();
+    _passwordController.dispose();
     super.dispose();
   }
 
@@ -38,12 +39,32 @@ class _StudentLoginScreenState extends State<StudentLoginScreen> {
     try {
       await context.read<StudentApiService>().loginStudent(
             email: _emailController.text.trim(),
-            usn: _usnController.text.trim().toUpperCase(),
+            password: _passwordController.text,
           );
       if (!mounted) return;
       Navigator.pushReplacementNamed(context, Routes.profile);
     } on StudentApiException catch (err) {
-      setState(() => _errorMessage = err.message);
+      if (!mounted) return;
+      if (err.message.toLowerCase().contains('not found')) {
+        // Per WP1 flowchart: if student is not registered, navigate to Registration page
+        final draft = context.read<RegistrationDraftProvider>();
+        draft.reset();
+        draft.setStudentDetails(
+          name: '',
+          usn: '',
+          email: _emailController.text.trim().toLowerCase(),
+          password: _passwordController.text,
+          consentGranted: false,
+        );
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('No account found for this email. Redirecting to registration.'),
+          ),
+        );
+        Navigator.pushNamed(context, Routes.register);
+      } else {
+        setState(() => _errorMessage = err.message);
+      }
     } catch (_) {
       setState(() {
         _errorMessage =
@@ -155,7 +176,7 @@ class _StudentLoginScreenState extends State<StudentLoginScreen> {
                                 style: kSubheadStyle),
                             const SizedBox(height: 4),
                             const Text(
-                              'Sign in with your registered institutional email and USN to view your profile.',
+                              'Sign in with your registered email and password to view your enrolment data.',
                               style: kBodyStyle,
                             ),
                             const SizedBox(height: 20),
@@ -172,15 +193,24 @@ class _StudentLoginScreenState extends State<StudentLoginScreen> {
                             ),
                             const SizedBox(height: 16),
                             TextFormField(
-                              controller: _usnController,
-                              textCapitalization: TextCapitalization.characters,
+                              controller: _passwordController,
+                              obscureText: _obscurePassword,
                               textInputAction: TextInputAction.done,
-                              decoration: const InputDecoration(
-                                labelText: 'USN',
-                                hintText: '1CR21CS001',
-                                prefixIcon: Icon(Icons.badge_outlined),
+                              decoration: InputDecoration(
+                                labelText: 'Password',
+                                prefixIcon: const Icon(Icons.lock_outline),
+                                suffixIcon: IconButton(
+                                  icon: Icon(
+                                    _obscurePassword
+                                        ? Icons.visibility
+                                        : Icons.visibility_off,
+                                  ),
+                                  onPressed: () => setState(
+                                    () => _obscurePassword = !_obscurePassword,
+                                  ),
+                                ),
                               ),
-                              validator: Validators.validateUsn,
+                              validator: Validators.validatePassword,
                               onFieldSubmitted: (_) => _handleLogin(),
                             ),
                             if (_errorMessage != null) ...[

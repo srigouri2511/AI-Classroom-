@@ -106,11 +106,19 @@ export class AuthService {
 
   loginStudent(payload) {
     const email = validateEmail(payload?.email);
-    const usn = validateUsn(payload?.usn);
+    const password = requireNonEmptyString(payload?.password, 'password', {
+      min: 1,
+      max: 128,
+    });
 
-    const student = this.studentRepo.findPublicByEmail(email);
-    if (!student || student.usn.toUpperCase() !== usn) {
-      throw new UnauthorizedError('Invalid student email or USN');
+    const student = this.studentRepo.findByEmailForAuth(email);
+    if (!student) {
+      throw new UnauthorizedError(
+        'Student account not found. Please register as a new student.'
+      );
+    }
+    if (!verifyPassword(password, student.password_hash)) {
+      throw new UnauthorizedError('Invalid student email or password');
     }
 
     const token = signToken(
@@ -128,10 +136,11 @@ export class AuthService {
 
     const hasFace = student.face_vector_dim > 0;
     const consentGranted = Boolean(student.consent_granted);
+    const { password_hash: _omitted, ...publicStudent } = student;
 
     return {
       student: {
-        ...student,
+        ...publicStudent,
         consent_granted: consentGranted,
         has_face_data: hasFace,
         registration_status: hasFace && consentGranted ? 'REGISTERED' : 'PENDING',

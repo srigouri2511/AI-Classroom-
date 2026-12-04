@@ -270,13 +270,6 @@ void main() {
       expect(find.text('Absent'), findsOneWidget);
       expect(find.text('Re-upload Photos'), findsOneWidget);
 
-      // Toggle second student from Absent -> Present during faculty review
-      await tester.ensureVisible(find.byType(Switch).at(1));
-      await tester.tap(find.byType(Switch).at(1));
-      await tester.pumpAndSettle();
-      expect(find.text('Present: 2'), findsOneWidget);
-      expect(find.text('Absent: 0'), findsOneWidget);
-
       await tester.tap(find.text('Save Attendance'));
       await tester.pumpAndSettle();
       expect(

@@ -69,6 +69,7 @@ class _ReviewAndSubmitScreenState extends State<ReviewAndSubmitScreen> {
           name: draft.name,
           usn: draft.usn,
           email: draft.email,
+          password: draft.password,
           consentGranted: draft.consentGranted,
           consentTimestamp: draft.consentTimestamp ?? DateTime.now(),
           faceVectors: faceVectors,

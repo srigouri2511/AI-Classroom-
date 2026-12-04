@@ -23,29 +23,8 @@ class AttendanceReviewScreen extends StatefulWidget {
 }
 
 class _AttendanceReviewScreenState extends State<AttendanceReviewScreen> {
-  late List<AttendancePreviewRow> _rows;
   bool _isSaving = false;
   String? _error;
-
-  @override
-  void initState() {
-    super.initState();
-    _rows = List<AttendancePreviewRow>.from(widget.matchPreview.previewRows);
-  }
-
-  void _toggleStatus(int index) {
-    final current = _rows[index];
-    final nextPresent = !current.isPresent;
-    setState(() {
-      _rows[index] = AttendancePreviewRow(
-        studentId: current.studentId,
-        name: current.name,
-        usn: current.usn,
-        matchPercentage: current.matchPercentage,
-        attendanceStatus: nextPresent ? 'Present' : 'Absent',
-      );
-    });
-  }
 
   Future<void> _saveAttendance() async {
     setState(() {
@@ -56,7 +35,7 @@ class _AttendanceReviewScreenState extends State<AttendanceReviewScreen> {
     try {
       await context.read<FacultyApiService>().generateAttendanceFromMatches(
             classId: widget.classroom.classId,
-            previewRows: _rows,
+            previewRows: widget.matchPreview.previewRows,
           );
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -77,8 +56,9 @@ class _AttendanceReviewScreenState extends State<AttendanceReviewScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final presentCount = _rows.where((r) => r.isPresent).length;
-    final absentCount = _rows.length - presentCount;
+    final rows = widget.matchPreview.previewRows;
+    final presentCount = rows.where((r) => r.isPresent).length;
+    final absentCount = rows.length - presentCount;
 
     return Scaffold(
       appBar: AppBar(
@@ -103,7 +83,7 @@ class _AttendanceReviewScreenState extends State<AttendanceReviewScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Photos Analyzed: ${widget.photoCount} • Faces Detected: ${widget.totalFacesDetected}',
+                        'Photos Analyzed: ${widget.photoCount} • Faces Detected: ${widget.totalFacesDetected} • Threshold: ${widget.matchPreview.threshold.toStringAsFixed(0)}%',
                         style: const TextStyle(fontWeight: FontWeight.w600),
                       ),
                       const SizedBox(height: 8),
@@ -161,17 +141,15 @@ class _AttendanceReviewScreenState extends State<AttendanceReviewScreen> {
                         child: SingleChildScrollView(
                           scrollDirection: Axis.horizontal,
                           child: DataTable(
-                            columnSpacing: 16,
-                            horizontalMargin: 12,
+                            columnSpacing: 20,
+                            horizontalMargin: 14,
                             columns: const [
                               DataColumn(label: Text('Student Name')),
                               DataColumn(label: Text('USN')),
                               DataColumn(label: Text('Match %')),
                               DataColumn(label: Text('Status')),
-                              DataColumn(label: Text('Review')),
                             ],
-                            rows: List<DataRow>.generate(_rows.length, (index) {
-                              final row = _rows[index];
+                            rows: rows.map((row) {
                               return DataRow(
                                 cells: [
                                   DataCell(Text(
@@ -219,18 +197,9 @@ class _AttendanceReviewScreenState extends State<AttendanceReviewScreen> {
                                       ),
                                     ),
                                   ),
-                                  DataCell(
-                                    Switch(
-                                      value: row.isPresent,
-                                      activeThumbColor: kSuccessColor,
-                                      onChanged: _isSaving
-                                          ? null
-                                          : (_) => _toggleStatus(index),
-                                    ),
-                                  ),
                                 ],
                               );
-                            }),
+                            }).toList(),
                           ),
                         ),
                       ),

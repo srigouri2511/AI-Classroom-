@@ -6,3 +6,5 @@ Future<T> withTempImageFile<T>(
 ) {
   throw UnsupportedError('Temporary file face detection is only supported on IO platforms.');
 }
+
+Future<void> deleteFileIfExists(String? path) async {}

@@ -32,6 +32,11 @@ Uint8List buildGroupPhotoContainingStudent1() {
 
   for (int y = 0; y < height; y++) {
     for (int x = 0; x < width; x++) {
+      final insideFaceBox = x >= 70 && x <= 240 && y >= 50 && y <= 250;
+      if (!insideFaceBox) {
+        image.setPixelRgb(x, y, 232, 236, 240);
+        continue;
+      }
       final isRightHalf = x >= 160;
       final isUpperHalf = y < 160;
       int lum = ((x ~/ 16) + (y ~/ 16)) % 2 == 0 ? 210 : 45;

@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import '../models/student_model.dart';
 import '../utils/constants.dart';
+import 'photo_validation_service.dart';
 
 class RegistrationDraftProvider extends ChangeNotifier {
   static const List<String> _posePrompts = [
@@ -10,15 +11,16 @@ class RegistrationDraftProvider extends ChangeNotifier {
     'Turn slightly right (10-15°)',
     'Tilt head slightly up',
     'Tilt head slightly down',
-    'Look straight (natural lighting check)',
-    'Slight left smile or neutral',
-    'Slight right smile or neutral',
+    'Look straight (natural smile)',
+    'Slight left angle',
+    'Slight right angle',
     'Final front-facing portrait',
   ];
 
   String _name = '';
   String _usn = '';
   String _email = '';
+  String _password = '';
   bool _consentGranted = false;
   DateTime? _consentTimestamp;
   late List<CapturedPhotoSlot> _slots = _createEmptySlots();
@@ -26,18 +28,35 @@ class RegistrationDraftProvider extends ChangeNotifier {
   String get name => _name;
   String get usn => _usn;
   String get email => _email;
+  String get password => _password;
   bool get consentGranted => _consentGranted;
   DateTime? get consentTimestamp => _consentTimestamp;
   List<CapturedPhotoSlot> get slots => List.unmodifiable(_slots);
 
   int get validatedCount => _slots.where((s) => s.isValidated).length;
   int get rejectedCount => _slots.where((s) => s.isRejected).length;
+
+  /// Verifies all validated photos match each other (same student consistency).
+  bool get allPhotosMatchEachOther {
+    final vectors = collectedFaceVectors;
+    if (vectors.length < 2) return true;
+    final anchor = vectors.first;
+    for (int i = 1; i < vectors.length; i++) {
+      if (PhotoValidationService.cosineSimilarity(anchor, vectors[i]) < 0.65) {
+        return false;
+      }
+    }
+    return true;
+  }
+
   bool get isReadyToSubmit =>
       _consentGranted &&
       _name.isNotEmpty &&
       _usn.isNotEmpty &&
       _email.isNotEmpty &&
-      validatedCount == kRequiredPhotoCount;
+      _password.isNotEmpty &&
+      validatedCount == kRequiredPhotoCount &&
+      allPhotosMatchEachOther;
 
   List<List<double>> get collectedFaceVectors => _slots
       .where((s) => s.isValidated && s.validation?.embeddingVector != null)
@@ -58,13 +77,16 @@ class RegistrationDraftProvider extends ChangeNotifier {
     required String name,
     required String usn,
     required String email,
+    required String password,
     required bool consentGranted,
   }) {
     _name = name.trim();
     _usn = usn.trim().toUpperCase();
     _email = email.trim().toLowerCase();
+    _password = password;
     _consentGranted = consentGranted;
-    _consentTimestamp = consentGranted ? (_consentTimestamp ?? DateTime.now()) : null;
+    _consentTimestamp =
+        consentGranted ? (_consentTimestamp ?? DateTime.now()) : null;
     notifyListeners();
   }
 
@@ -103,6 +125,7 @@ class RegistrationDraftProvider extends ChangeNotifier {
     _name = '';
     _usn = '';
     _email = '';
+    _password = '';
     _consentGranted = false;
     _consentTimestamp = null;
     _slots = _createEmptySlots();

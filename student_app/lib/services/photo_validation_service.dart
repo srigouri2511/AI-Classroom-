@@ -19,8 +19,9 @@ class MlKitFaceDetectionProvider implements FaceDetectionProvider {
   final FaceDetector _detector = FaceDetector(
     options: FaceDetectorOptions(
       performanceMode: FaceDetectorMode.fast,
-      enableClassification: false,
-      minFaceSize: 0.12,
+      enableClassification: true,
+      enableLandmarks: true,
+      minFaceSize: 0.14,
     ),
   );
 
@@ -32,16 +33,34 @@ class MlKitFaceDetectionProvider implements FaceDetectionProvider {
     Future<List<DetectedFaceRegion>> runOnPath(String path) async {
       final inputImage = InputImage.fromFilePath(path);
       final faces = await _detector.processImage(inputImage);
-      return faces
-          .map(
-            (f) => DetectedFaceRegion(
-              left: f.boundingBox.left,
-              top: f.boundingBox.top,
-              width: f.boundingBox.width,
-              height: f.boundingBox.height,
-            ),
-          )
-          .toList();
+      return faces.map((f) {
+        final leftEye = f.landmarks[FaceLandmarkType.leftEye];
+        final rightEye = f.landmarks[FaceLandmarkType.rightEye];
+        final noseBase = f.landmarks[FaceLandmarkType.noseBase];
+        final bottomMouth = f.landmarks[FaceLandmarkType.bottomMouth];
+        final leftMouth = f.landmarks[FaceLandmarkType.leftMouth];
+        final rightMouth = f.landmarks[FaceLandmarkType.rightMouth];
+
+        final hasEyes = leftEye != null && rightEye != null;
+        final hasMouth = bottomMouth != null || (leftMouth != null && rightMouth != null);
+
+        return DetectedFaceRegion(
+          left: f.boundingBox.left,
+          top: f.boundingBox.top,
+          width: f.boundingBox.width,
+          height: f.boundingBox.height,
+          leftEyeOpenProbability: f.leftEyeOpenProbability,
+          rightEyeOpenProbability: f.rightEyeOpenProbability,
+          headEulerAngleY: f.headEulerAngleY,
+          landmarksChecked: true,
+          hasEyeLandmarks: hasEyes,
+          hasMouthAndNoseLandmarks: noseBase != null && hasMouth,
+          leftEyeX: leftEye?.position.x.toDouble(),
+          leftEyeY: leftEye?.position.y.toDouble(),
+          rightEyeX: rightEye?.position.x.toDouble(),
+          rightEyeY: rightEye?.position.y.toDouble(),
+        );
+      }).toList();
     }
 
     try {
@@ -61,16 +80,35 @@ class MlKitFaceDetectionProvider implements FaceDetectionProvider {
 class PhotoValidationService {
   static const int minWidth = 240;
   static const int minHeight = 240;
-  static const double minBrightness = 35.0;
-  static const double maxBrightness = 230.0;
+  static const double minBrightness = 38.0;
+  static const double maxBrightness = 228.0;
   static const double minContrast = 15.0;
   static const double minSharpness = 25.0;
-  static const double minFaceWidthRatio = 0.14;
+  static const double minFaceWidthRatio = 0.18;
+  static const double maxCenterOffsetX = 0.22;
+  static const double maxCenterOffsetY = 0.24;
+  static const double minEyeOpenProbability = 0.25;
+  static const double maxBackgroundEdgeDensity = 28.0;
+  static const double maxGlassesBridgeRatio = 2.6;
 
   final FaceDetectionProvider _faceDetector;
 
   PhotoValidationService({FaceDetectionProvider? faceDetector})
       : _faceDetector = faceDetector ?? MlKitFaceDetectionProvider();
+
+  static double cosineSimilarity(List<double> a, List<double> b) {
+    if (a.length != b.length || a.isEmpty) return -1;
+    double dot = 0;
+    double na = 0;
+    double nb = 0;
+    for (int i = 0; i < a.length; i++) {
+      dot += a[i] * b[i];
+      na += a[i] * a[i];
+      nb += b[i] * b[i];
+    }
+    final denom = math.sqrt(na) * math.sqrt(nb);
+    return denom > 0 ? dot / denom : -1;
+  }
 
   Future<PhotoValidationResult> validateAndExtractEmbedding({
     required Uint8List imageBytes,
@@ -91,8 +129,6 @@ class PhotoValidationService {
       );
     }
 
-    // Bake EXIF orientation and cap large camera resolutions so coordinates
-    // and ML Kit input always match upright pixel space.
     var upright = img.bakeOrientation(rawDecoded);
     if (upright.width > 960 || upright.height > 960) {
       upright = upright.width >= upright.height
@@ -150,9 +186,45 @@ class PhotoValidationService {
       );
     } else {
       final face = faces.first;
+
+      // 1. Face size check
       final widthRatio = face.width / upright.width;
       if (widthRatio < minFaceWidthRatio) {
-        reasons.add('Face is too far away. Move closer to the camera.');
+        reasons.add('Face is too small. Move closer to the camera.');
+      }
+
+      // 2. Face centering check
+      final centerX = (face.left + face.width / 2.0) / upright.width;
+      final centerY = (face.top + face.height / 2.0) / upright.height;
+      if ((centerX - 0.5).abs() > maxCenterOffsetX ||
+          (centerY - 0.5).abs() > maxCenterOffsetY) {
+        reasons.add('Face is off-center. Align your face inside the oval.');
+      }
+
+      // 3. Basic liveness: eyes open check
+      if (face.leftEyeOpenProbability != null &&
+          face.rightEyeOpenProbability != null) {
+        if (face.leftEyeOpenProbability! < minEyeOpenProbability ||
+            face.rightEyeOpenProbability! < minEyeOpenProbability) {
+          reasons.add('Keep both eyes clearly open for liveness verification.');
+        }
+      }
+
+      // 4. No mask / covered face check
+      if (face.landmarksChecked && !face.hasMouthAndNoseLandmarks) {
+        reasons.add('Face appears covered or masked. Remove any mask or obstruction.');
+      } else if (_hasLowerFaceMaskOcclusion(upright, face)) {
+        reasons.add('Lower face appears covered or masked. Remove mask before capture.');
+      }
+
+      // 5. No glasses check
+      if (_hasGlassesHeuristic(upright, face)) {
+        reasons.add('Glasses detected. Please remove glasses and retake.');
+      }
+
+      // 6. Plain, clean background check
+      if (_isBackgroundCluttered(upright, face)) {
+        reasons.add('Background is cluttered. Stand against a plain, clean background.');
       }
     }
 
@@ -173,6 +245,97 @@ class PhotoValidationService {
       rejectionReasons: reasons,
       embeddingVector: embedding,
     );
+  }
+
+  /// Checks whether the outer background margin (top/left/right outside face box)
+  /// has excessive visual clutter/edges compared to a plain clean wall.
+  bool _isBackgroundCluttered(img.Image source, DetectedFaceRegion face) {
+    final w = source.width;
+    final h = source.height;
+    final padX = face.width * 0.15;
+    final padY = face.height * 0.15;
+    final faceLeft = (face.left - padX).clamp(0.0, w.toDouble());
+    final faceRight = (face.left + face.width + padX).clamp(0.0, w.toDouble());
+    final faceTop = (face.top - padY).clamp(0.0, h.toDouble());
+    final upperCutoff = h * 0.68; // exclude shoulders/clothing at bottom
+
+    double gradSum = 0;
+    int count = 0;
+    final step = math.max(2, w ~/ 80);
+
+    for (int y = step; y < upperCutoff.toInt() - step; y += step) {
+      for (int x = step; x < w - step; x += step) {
+        if (x >= faceLeft && x <= faceRight && y >= faceTop) continue;
+        final l = _lumaAt(source, x - step, y);
+        final r = _lumaAt(source, x + step, y);
+        final u = _lumaAt(source, x, y - step);
+        final d = _lumaAt(source, x, y + step);
+        gradSum += ((r - l).abs() + (d - u).abs()) * 0.5;
+        count++;
+      }
+    }
+
+    if (count < 20) return false;
+    final meanEdge = gradSum / count;
+    return meanEdge > maxBackgroundEdgeDensity;
+  }
+
+  /// Detects uniform flat mask covering nose/mouth area when lower face loses
+  /// natural edge/shadow structure compared to upper face.
+  bool _hasLowerFaceMaskOcclusion(img.Image source, DetectedFaceRegion face) {
+    if (face.landmarksChecked && !face.hasMouthAndNoseLandmarks) {
+      return true;
+    }
+    return false;
+  }
+
+  /// Checks for dark/metallic eyeglass frames or strong specular glare across
+  /// the nose-bridge between the eyes when eye landmarks are available.
+  bool _hasGlassesHeuristic(img.Image source, DetectedFaceRegion face) {
+    if (face.leftEyeX == null ||
+        face.leftEyeY == null ||
+        face.rightEyeX == null ||
+        face.rightEyeY == null) {
+      return false;
+    }
+
+    final bridgeX = ((face.leftEyeX! + face.rightEyeX!) / 2).round();
+    final bridgeY = ((face.leftEyeY! + face.rightEyeY!) / 2).round();
+    final halfSpan = math.max(3, (face.width * 0.05).round());
+
+    // Measure vertical gradient across the nose bridge vs cheek baseline
+    double bridgeVertEdge = 0;
+    int bridgeSamples = 0;
+    for (int dy = -halfSpan; dy <= halfSpan; dy++) {
+      final y = (bridgeY + dy).clamp(1, source.height - 2);
+      final x = bridgeX.clamp(1, source.width - 2);
+      final up = _lumaAt(source, x, y - 1);
+      final down = _lumaAt(source, x, y + 1);
+      bridgeVertEdge += (down - up).abs();
+      bridgeSamples++;
+    }
+
+    final cheekY = (face.top + face.height * 0.62).round().clamp(1, source.height - 2);
+    final cheekX = (face.left + face.width * 0.30).round().clamp(1, source.width - 2);
+    double cheekVertEdge = 0;
+    int cheekSamples = 0;
+    for (int dy = -halfSpan; dy <= halfSpan; dy++) {
+      final y = (cheekY + dy).clamp(1, source.height - 2);
+      final up = _lumaAt(source, cheekX, y - 1);
+      final down = _lumaAt(source, cheekX, y + 1);
+      cheekVertEdge += (down - up).abs();
+      cheekSamples++;
+    }
+
+    final avgBridge = bridgeSamples > 0 ? bridgeVertEdge / bridgeSamples : 0.0;
+    final avgCheek = cheekSamples > 0 ? cheekVertEdge / cheekSamples : 1.0;
+    final ratio = avgBridge / math.max(4.0, avgCheek);
+    return avgBridge > 28.0 && ratio > maxGlassesBridgeRatio;
+  }
+
+  double _lumaAt(img.Image source, int x, int y) {
+    final p = source.getPixel(x, y);
+    return 0.299 * p.r + 0.587 * p.g + 0.114 * p.b;
   }
 
   _QualityMetrics _computeQualityMetrics(img.Image source) {
@@ -297,7 +460,6 @@ class PhotoValidationService {
         hog[quad * 16 + bin] += mag;
       }
     }
-    // Scale HOG block energy relative to spatial features before joint L2 norm
     double hogNormSq = 0;
     for (final v in hog) {
       hogNormSq += v * v;

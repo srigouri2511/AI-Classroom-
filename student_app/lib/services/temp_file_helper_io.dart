@@ -17,3 +17,11 @@ Future<T> withTempImageFile<T>(
     }
   }
 }
+
+Future<void> deleteFileIfExists(String? path) async {
+  if (path == null || path.isEmpty) return;
+  final file = File(path);
+  if (await file.exists()) {
+    await file.delete().catchError((_) => file);
+  }
+}

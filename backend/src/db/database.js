@@ -16,6 +16,12 @@ export function initDatabase(config) {
   const schemaSql = fs.readFileSync(config.schemaPath, 'utf8');
   db.exec(schemaSql);
 
+  // Idempotent migration if upgrading an older database file without students.password_hash
+  const studentCols = db.prepare('PRAGMA table_info(students)').all();
+  if (!studentCols.some((c) => c.name === 'password_hash')) {
+    db.exec("ALTER TABLE students ADD COLUMN password_hash TEXT NOT NULL DEFAULT '';");
+  }
+
   return db;
 }
 

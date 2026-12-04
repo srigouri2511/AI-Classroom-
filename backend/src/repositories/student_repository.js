@@ -6,17 +6,18 @@ export class StudentRepository {
   create(student) {
     const stmt = this.db.prepare(`
       INSERT INTO students (
-        student_id, name, usn, email, registration_date,
+        student_id, name, usn, email, password_hash, registration_date,
         consent_granted, consent_timestamp,
         face_vector_encrypted, face_vector_dim, face_model_version,
         created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
     stmt.run(
       student.student_id,
       student.name,
       student.usn,
       student.email,
+      student.password_hash,
       student.registration_date,
       student.consent_granted ? 1 : 0,
       student.consent_timestamp ?? null,
@@ -27,6 +28,18 @@ export class StudentRepository {
       student.updated_at
     );
     return this.findPublicById(student.student_id);
+  }
+
+  findByEmailForAuth(email) {
+    return this.db
+      .prepare(
+        `SELECT student_id, name, usn, email, password_hash, registration_date,
+                consent_granted, consent_timestamp, face_vector_dim, face_model_version,
+                created_at, updated_at
+         FROM students
+         WHERE email = ?`
+      )
+      .get(email);
   }
 
   findByUsnOrEmail(usn, email) {

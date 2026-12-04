@@ -6,6 +6,8 @@ import '../routes/router.dart';
 import '../services/camera_service.dart';
 import '../services/photo_validation_service.dart';
 import '../services/registration_draft_provider.dart';
+import '../services/temp_file_helper_stub.dart'
+    if (dart.library.io) '../services/temp_file_helper_io.dart';
 import '../utils/constants.dart';
 
 class CapturePhotosScreen extends StatefulWidget {
@@ -75,12 +77,13 @@ class _CapturePhotosScreenState extends State<CapturePhotosScreen> {
         imageBytes: bytes,
         filePath: photo.path,
       );
+      // Original camera file is deleted immediately after embedding extraction
+      await deleteFileIfExists(photo.path);
 
       if (!mounted) return;
       draft.updatePhotoSlot(
         index: _activeSlotIndex,
         imageBytes: bytes,
-        filePath: photo.path,
         validation: result,
       );
 
@@ -278,15 +281,30 @@ class _CapturePhotosScreenState extends State<CapturePhotosScreen> {
                   if (activeSlot.isCaptured) const SizedBox(width: 12),
                   Expanded(
                     flex: 2,
-                    child: draft.isReadyToSubmit
+                    child: draft.validatedCount == kRequiredPhotoCount
                         ? ElevatedButton.icon(
                             style: ElevatedButton.styleFrom(
-                              backgroundColor: kSuccessColor,
+                              backgroundColor: draft.allPhotosMatchEachOther
+                                  ? kSuccessColor
+                                  : kWarningColor,
                             ),
-                            onPressed: () => Navigator.pushNamed(
-                              context,
-                              Routes.reviewSubmit,
-                            ),
+                            onPressed: () {
+                              if (!draft.allPhotosMatchEachOther) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(
+                                    backgroundColor: kErrorColor,
+                                    content: Text(
+                                      'Not all 10 photos match the same person. Retake inconsistent photos.',
+                                    ),
+                                  ),
+                                );
+                                return;
+                              }
+                              Navigator.pushNamed(
+                                context,
+                                Routes.reviewSubmit,
+                              );
+                            },
                             icon: const Icon(Icons.check_circle_outline),
                             label: const Text('Proceed to Duplicate Check'),
                           )

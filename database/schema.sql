@@ -10,6 +10,7 @@ CREATE TABLE IF NOT EXISTS students (
     name TEXT NOT NULL,
     usn TEXT NOT NULL UNIQUE COLLATE NOCASE,
     email TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    password_hash TEXT NOT NULL,
     registration_date TEXT NOT NULL,
     consent_granted INTEGER NOT NULL DEFAULT 1 CHECK (consent_granted IN (0, 1)),
     consent_timestamp TEXT,

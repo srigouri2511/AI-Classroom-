@@ -80,6 +80,7 @@ class StudentRegistrationRequest {
   final String name;
   final String usn;
   final String email;
+  final String password;
   final bool consentGranted;
   final DateTime consentTimestamp;
   final List<List<double>> faceVectors;
@@ -88,6 +89,7 @@ class StudentRegistrationRequest {
     required this.name,
     required this.usn,
     required this.email,
+    required this.password,
     required this.consentGranted,
     required this.consentTimestamp,
     required this.faceVectors,
@@ -98,6 +100,7 @@ class StudentRegistrationRequest {
       'name': name.trim(),
       'usn': usn.trim().toUpperCase(),
       'email': email.trim().toLowerCase(),
+      'password': password,
       'consent_granted': consentGranted,
       'consent_timestamp': consentTimestamp.toIso8601String(),
       'face_vectors': faceVectors,
@@ -110,12 +113,32 @@ class DetectedFaceRegion {
   final double top;
   final double width;
   final double height;
+  final double? leftEyeOpenProbability;
+  final double? rightEyeOpenProbability;
+  final double? headEulerAngleY;
+  final bool landmarksChecked;
+  final bool hasEyeLandmarks;
+  final bool hasMouthAndNoseLandmarks;
+  final double? leftEyeX;
+  final double? leftEyeY;
+  final double? rightEyeX;
+  final double? rightEyeY;
 
   const DetectedFaceRegion({
     required this.left,
     required this.top,
     required this.width,
     required this.height,
+    this.leftEyeOpenProbability,
+    this.rightEyeOpenProbability,
+    this.headEulerAngleY,
+    this.landmarksChecked = false,
+    this.hasEyeLandmarks = true,
+    this.hasMouthAndNoseLandmarks = true,
+    this.leftEyeX,
+    this.leftEyeY,
+    this.rightEyeX,
+    this.rightEyeY,
   });
 }
 

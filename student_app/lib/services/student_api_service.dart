@@ -58,7 +58,7 @@ class StudentApiService extends ChangeNotifier {
 
   Future<StudentProfile> loginStudent({
     required String email,
-    required String usn,
+    required String password,
   }) async {
     final response = await _runRequest(
       () => _client.post(
@@ -66,7 +66,7 @@ class StudentApiService extends ChangeNotifier {
         headers: _headers(),
         body: jsonEncode({
           'email': email.trim().toLowerCase(),
-          'usn': usn.trim().toUpperCase(),
+          'password': password,
         }),
       ),
     );

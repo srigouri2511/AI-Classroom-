@@ -19,6 +19,8 @@ class _StudentRegistrationScreenState extends State<StudentRegistrationScreen> {
   final _nameController = TextEditingController();
   final _usnController = TextEditingController();
   final _emailController = TextEditingController();
+  final _passwordController = TextEditingController();
+  bool _obscurePassword = true;
   bool _consentChecked = false;
   bool _isProceeding = false;
   String? _errorMessage;
@@ -30,6 +32,7 @@ class _StudentRegistrationScreenState extends State<StudentRegistrationScreen> {
     _nameController.text = draft.name;
     _usnController.text = draft.usn;
     _emailController.text = draft.email;
+    _passwordController.text = draft.password;
     _consentChecked = draft.consentGranted;
   }
 
@@ -38,6 +41,7 @@ class _StudentRegistrationScreenState extends State<StudentRegistrationScreen> {
     _nameController.dispose();
     _usnController.dispose();
     _emailController.dispose();
+    _passwordController.dispose();
     super.dispose();
   }
 
@@ -59,6 +63,7 @@ class _StudentRegistrationScreenState extends State<StudentRegistrationScreen> {
     final name = _nameController.text.trim();
     final usn = _usnController.text.trim().toUpperCase();
     final email = _emailController.text.trim().toLowerCase();
+    final password = _passwordController.text;
 
     try {
       await context.read<ConsentService>().giveConsent();
@@ -68,6 +73,7 @@ class _StudentRegistrationScreenState extends State<StudentRegistrationScreen> {
             name: name,
             usn: usn,
             email: email,
+            password: password,
             consentGranted: true,
           );
 
@@ -131,13 +137,35 @@ class _StudentRegistrationScreenState extends State<StudentRegistrationScreen> {
                     TextFormField(
                       controller: _emailController,
                       keyboardType: TextInputType.emailAddress,
-                      textInputAction: TextInputAction.done,
+                      textInputAction: TextInputAction.next,
                       decoration: const InputDecoration(
                         labelText: 'Institutional Email',
                         hintText: 'aarav.sharma@contineo.edu',
                         prefixIcon: Icon(Icons.email_outlined),
                       ),
                       validator: Validators.validateEmail,
+                    ),
+                    const SizedBox(height: 16),
+                    TextFormField(
+                      controller: _passwordController,
+                      obscureText: _obscurePassword,
+                      textInputAction: TextInputAction.done,
+                      decoration: InputDecoration(
+                        labelText: 'Password',
+                        hintText: 'Minimum 6 characters',
+                        prefixIcon: const Icon(Icons.lock_outline),
+                        suffixIcon: IconButton(
+                          icon: Icon(
+                            _obscurePassword
+                                ? Icons.visibility
+                                : Icons.visibility_off,
+                          ),
+                          onPressed: () => setState(
+                            () => _obscurePassword = !_obscurePassword,
+                          ),
+                        ),
+                      ),
+                      validator: Validators.validatePassword,
                     ),
                     const SizedBox(height: 20),
                     Card(
@@ -158,7 +186,7 @@ class _StudentRegistrationScreenState extends State<StudentRegistrationScreen> {
                             ),
                             const SizedBox(height: 6),
                             const Text(
-                              '10 live photos will be validated on-device to generate encrypted facial vectors linked to your USN solely for classroom attendance. Raw photos are not permanently stored.',
+                              '10 live photos will be validated on-device (no glasses, no mask, plain background, liveness check) to generate encrypted facial vectors linked to your USN. Original photos are deleted after embedding.',
                               style: kBodyStyle,
                             ),
                             const SizedBox(height: 8),

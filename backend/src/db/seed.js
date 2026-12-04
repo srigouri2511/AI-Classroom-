@@ -58,6 +58,7 @@ async function seed() {
         name: s.name,
         usn: s.usn,
         email: s.email,
+        password: 'Student@123',
         consent_granted: true,
         face_vectors: [makeDeterministicVector(s.seed)],
       });

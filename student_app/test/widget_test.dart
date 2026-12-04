@@ -35,16 +35,23 @@ Uint8List buildSyntheticImageBytes({
   int width = 320,
   int height = 320,
   bool flatDark = false,
+  bool clutteredBackground = false,
 }) {
   final image = img.Image(width: width, height: height);
   for (int y = 0; y < height; y++) {
     for (int x = 0; x < width; x++) {
       if (flatDark) {
         image.setPixelRgb(x, y, 5, 5, 5);
-      } else {
-        final checker = ((x ~/ 8) + (y ~/ 8)) % 2 == 0 ? 190 : 75;
+        continue;
+      }
+      final insideFaceBox = x >= 70 && x <= 240 && y >= 50 && y <= 250;
+      if (insideFaceBox || clutteredBackground) {
+        final checker = ((x ~/ 8) + (y ~/ 8)) % 2 == 0 ? 195 : 65;
         final grad = ((x * 40) ~/ width);
-        image.setPixelRgb(x, y, checker, grad + 90, 140);
+        image.setPixelRgb(x, y, checker, grad + 85, 140);
+      } else {
+        // Plain, clean light wall background
+        image.setPixelRgb(x, y, 232, 236, 240);
       }
     }
   }
@@ -56,11 +63,11 @@ void main() {
     SharedPreferences.setMockInitialValues({});
   });
 
-  group('PhotoValidationService (Step 4 & Embedding Generation)', () {
+  group('PhotoValidationService (Step 4 Strict Rules & Embeddings)', () {
     test('rejects dark/low-contrast images', () async {
       final service = PhotoValidationService(
         faceDetector: FakeFaceDetector(const [
-          DetectedFaceRegion(left: 60, top: 60, width: 160, height: 180),
+          DetectedFaceRegion(left: 70, top: 50, width: 170, height: 200),
         ]),
       );
       final darkBytes = buildSyntheticImageBytes(flatDark: true);
@@ -87,11 +94,76 @@ void main() {
       expect(result.rejectionReasons.join(' '), contains('No face detected'));
     });
 
+    test('rejects off-center, closed-eye liveness fail, mask, and busy background',
+        () async {
+      final validBytes = buildSyntheticImageBytes();
+
+      // Off-center
+      final offCenter = await PhotoValidationService(
+        faceDetector: FakeFaceDetector(const [
+          DetectedFaceRegion(left: 5, top: 5, width: 90, height: 110),
+        ]),
+      ).validateAndExtractEmbedding(imageBytes: validBytes);
+      expect(offCenter.isValid, isFalse);
+      expect(offCenter.rejectionReasons.join(' '), contains('off-center'));
+
+      // Closed eyes (liveness fail)
+      final closedEyes = await PhotoValidationService(
+        faceDetector: FakeFaceDetector(const [
+          DetectedFaceRegion(
+            left: 70,
+            top: 50,
+            width: 170,
+            height: 200,
+            leftEyeOpenProbability: 0.05,
+            rightEyeOpenProbability: 0.9,
+          ),
+        ]),
+      ).validateAndExtractEmbedding(imageBytes: validBytes);
+      expect(closedEyes.isValid, isFalse);
+      expect(closedEyes.rejectionReasons.join(' '), contains('eyes'));
+
+      // Mask / covered mouth-nose landmarks
+      final masked = await PhotoValidationService(
+        faceDetector: FakeFaceDetector(const [
+          DetectedFaceRegion(
+            left: 70,
+            top: 50,
+            width: 170,
+            height: 200,
+            landmarksChecked: true,
+            hasMouthAndNoseLandmarks: false,
+          ),
+        ]),
+      ).validateAndExtractEmbedding(imageBytes: validBytes);
+      expect(masked.isValid, isFalse);
+      expect(masked.rejectionReasons.join(' '), contains('mask'));
+
+      // Cluttered background
+      final clutteredBytes = buildSyntheticImageBytes(clutteredBackground: true);
+      final busyBg = await PhotoValidationService(
+        faceDetector: FakeFaceDetector(const [
+          DetectedFaceRegion(left: 70, top: 50, width: 170, height: 200),
+        ]),
+      ).validateAndExtractEmbedding(imageBytes: clutteredBytes);
+      expect(busyBg.isValid, isFalse);
+      expect(busyBg.rejectionReasons.join(' '), contains('Background'));
+    });
+
     test('accepts clear single-face photo and generates L2-normalized 128-D vector',
         () async {
       final service = PhotoValidationService(
         faceDetector: FakeFaceDetector(const [
-          DetectedFaceRegion(left: 70, top: 50, width: 170, height: 200),
+          DetectedFaceRegion(
+            left: 70,
+            top: 50,
+            width: 170,
+            height: 200,
+            leftEyeOpenProbability: 0.95,
+            rightEyeOpenProbability: 0.94,
+            landmarksChecked: true,
+            hasMouthAndNoseLandmarks: true,
+          ),
         ]),
       );
       final validBytes = buildSyntheticImageBytes();
@@ -111,13 +183,14 @@ void main() {
     });
   });
 
-  group('RegistrationDraftProvider (10-Photo Progress & Retake)', () {
-    test('tracks 10 validated photos and supports retake clearing', () {
+  group('RegistrationDraftProvider (10-Photo Progress & Consistency)', () {
+    test('tracks 10 validated photos, retake clearing, and self-consistency', () {
       final draft = RegistrationDraftProvider();
       draft.setStudentDetails(
         name: 'Aarav Sharma',
         usn: '1CR21CS001',
         email: 'aarav@contineo.edu',
+        password: 'Password@123',
         consentGranted: true,
       );
 
@@ -143,6 +216,7 @@ void main() {
       }
 
       expect(draft.validatedCount, 10);
+      expect(draft.allPhotosMatchEachOther, isTrue);
       expect(draft.isReadyToSubmit, isTrue);
 
       draft.clearPhotoSlot(3);
@@ -153,10 +227,13 @@ void main() {
   });
 
   group('WP1 End-to-End UI Workflow', () {
-    testWidgets('Step 1 Login -> Step 7 View My Data displays student profile',
+    testWidgets('Step 1 Email+Password Login -> Step 7 View My Data',
         (WidgetTester tester) async {
       final mockClient = MockClient((request) async {
         if (request.url.path.endsWith('/auth/student/login')) {
+          final body = jsonDecode(request.body) as Map<String, dynamic>;
+          expect(body['email'], 'aarav@contineo.edu');
+          expect(body['password'], 'Password@123');
           return http.Response(
             jsonEncode({
               'token': 'mock.jwt.token',
@@ -189,7 +266,7 @@ void main() {
 
       await tester.enterText(
           find.byType(TextFormField).at(0), 'aarav@contineo.edu');
-      await tester.enterText(find.byType(TextFormField).at(1), '1CR21CS001');
+      await tester.enterText(find.byType(TextFormField).at(1), 'Password@123');
       await tester.tap(find.text('Login'));
       await tester.pumpAndSettle();
 
@@ -201,7 +278,7 @@ void main() {
     });
 
     testWidgets(
-        'Step 2 Registration blocks without consent and proceeds to Step 3 with consent',
+        'Step 2 Registration collects Name/USN/Email/Password & blocks without consent',
         (WidgetTester tester) async {
       final apiService = StudentApiService(
         client: MockClient((_) async => http.Response('{}', 404)),
@@ -218,8 +295,8 @@ void main() {
       await tester.enterText(find.byType(TextFormField).at(1), '1CR21CS999');
       await tester.enterText(
           find.byType(TextFormField).at(2), 'diya@contineo.edu');
+      await tester.enterText(find.byType(TextFormField).at(3), 'Password@123');
 
-      // Ensure consent is required before proceeding
       await tester.ensureVisible(find.text('Continue to 10-Photo Capture'));
       await tester.tap(find.text('Continue to 10-Photo Capture'));
       await tester.pumpAndSettle();
@@ -228,7 +305,6 @@ void main() {
         findsOneWidget,
       );
 
-      // Grant consent -> proceeds immediately to Step 3 & 4 photo capture
       await tester.ensureVisible(find.byType(CheckboxListTile));
       await tester.tap(find.byType(CheckboxListTile));
       await tester.pumpAndSettle();
@@ -258,6 +334,7 @@ void main() {
         if (request.url.path.endsWith('/students/register')) {
           final body = jsonDecode(request.body) as Map<String, dynamic>;
           expect((body['face_vectors'] as List).length, 10);
+          expect(body['password'], 'Password@123');
           return http.Response(
             jsonEncode({
               'token': 'student.jwt.token',
@@ -307,6 +384,7 @@ void main() {
         name: 'Rohan Verma',
         usn: '1CR21CS003',
         email: 'rohan@contineo.edu',
+        password: 'Password@123',
         consentGranted: true,
       );
       for (int i = 0; i < 10; i++) {

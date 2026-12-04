@@ -24,8 +24,8 @@ class FixedRegionFaceDetector implements FaceDetectionProvider {
   Future<void> dispose() async {}
 }
 
-/// Generates a deterministic high-contrast structured face pattern so WP1 & WP2
-/// produce matching 128-D spatial + gradient embeddings for the same person.
+/// Generates a deterministic high-contrast structured face pattern on a clean
+/// plain background so WP1 & WP2 produce matching 128-D embeddings.
 Uint8List buildStructuredFacePhoto({
   required int personSeed,
   int variant = 0,
@@ -36,15 +36,18 @@ Uint8List buildStructuredFacePhoto({
 
   for (int y = 0; y < height; y++) {
     for (int x = 0; x < width; x++) {
+      final insideFaceBox = x >= 70 && x <= 240 && y >= 50 && y <= 250;
+      if (!insideFaceBox) {
+        image.setPixelRgb(x, y, 232, 236, 240);
+        continue;
+      }
       final isRightHalf = x >= 160;
       final isUpperHalf = y < 160;
       int lum;
       if (personSeed == 1) {
-        // High-contrast checkerboard + asymmetric facial quadrant pattern
         lum = ((x ~/ 16) + (y ~/ 16)) % 2 == 0 ? 210 : 45;
         if (isUpperHalf && !isRightHalf) lum = ((x ~/ 8) % 2 == 0) ? 225 : 35;
       } else {
-        // Distinct vertical/diagonal high-contrast pattern for Student 2
         lum = ((x ~/ 20) % 2 == 0) ? 215 : 40;
         if (!isUpperHalf && isRightHalf) lum = ((y ~/ 12) % 2 == 0) ? 220 : 30;
       }
@@ -71,7 +74,7 @@ void main() {
           ),
         );
 
-        // 0. Invalid photo rejection (dark/blank photo & zero-face photo)
+        // 0. Invalid photo rejection (dark/blank photo & small face)
         final darkPhoto = img.Image(width: 320, height: 320);
         for (int y = 0; y < 320; y++) {
           for (int x = 0; x < 320; x++) {
@@ -103,7 +106,7 @@ void main() {
           vectors1.add(res.embeddingVector!);
         }
 
-        // 2. Duplicate check before save (should be unique)
+        // 2. Duplicate check before save
         final preCheck = await api.checkDuplicate(
           usn: '1CR21CS101',
           email: 'e2e.aarav@contineo.edu',
@@ -117,6 +120,7 @@ void main() {
             name: 'E2E Aarav Sharma',
             usn: '1CR21CS101',
             email: 'e2e.aarav@contineo.edu',
+            password: 'StudentPassword!1',
             consentGranted: true,
             consentTimestamp: DateTime.now().toUtc(),
             faceVectors: vectors1,
@@ -142,6 +146,7 @@ void main() {
               name: 'Duplicate Face',
               usn: '1CR21CS998',
               email: 'dupface@contineo.edu',
+              password: 'StudentPassword!1',
               consentGranted: true,
               consentTimestamp: DateTime.now().toUtc(),
               faceVectors: [vectors1.first],
@@ -165,6 +170,7 @@ void main() {
             name: 'E2E Diya Nair',
             usn: '1CR21CS102',
             email: 'e2e.diya@contineo.edu',
+            password: 'StudentPassword!2',
             consentGranted: true,
             consentTimestamp: DateTime.now().toUtc(),
             faceVectors: vectors2,
@@ -176,7 +182,7 @@ void main() {
       if (_phase == 'wp1_verify' || _phase == 'all') {
         final loggedIn = await api.loginStudent(
           email: 'e2e.aarav@contineo.edu',
-          usn: '1CR21CS101',
+          password: 'StudentPassword!1',
         );
         expect(loggedIn.name, 'E2E Aarav Sharma');
         expect(loggedIn.registrationStatus, 'REGISTERED');

@@ -14,20 +14,15 @@ class FacultyLoginScreen extends StatefulWidget {
 
 class _FacultyLoginScreenState extends State<FacultyLoginScreen> {
   final _formKey = GlobalKey<FormState>();
-  final _nameController = TextEditingController();
-  final _departmentController = TextEditingController();
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
 
-  bool _isRegisterMode = false;
   bool _isLoading = false;
   bool _obscurePassword = true;
   String? _error;
 
   @override
   void dispose() {
-    _nameController.dispose();
-    _departmentController.dispose();
     _emailController.dispose();
     _passwordController.dispose();
     super.dispose();
@@ -78,19 +73,10 @@ class _FacultyLoginScreenState extends State<FacultyLoginScreen> {
 
     final api = context.read<FacultyApiService>();
     try {
-      if (_isRegisterMode) {
-        await api.registerFaculty(
-          name: _nameController.text.trim(),
-          email: _emailController.text.trim(),
-          password: _passwordController.text,
-          department: _departmentController.text.trim(),
-        );
-      } else {
-        await api.login(
-          email: _emailController.text.trim(),
-          password: _passwordController.text,
-        );
-      }
+      await api.login(
+        email: _emailController.text.trim(),
+        password: _passwordController.text,
+      );
 
       if (!mounted) return;
       Navigator.pushReplacement(
@@ -166,35 +152,13 @@ class _FacultyLoginScreenState extends State<FacultyLoginScreen> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            Text(
-                              _isRegisterMode
-                                  ? 'Create Faculty Account'
-                                  : 'Faculty Sign In',
-                              style: kSubheadStyle,
+                            const Text('Faculty Sign In', style: kSubheadStyle),
+                            const SizedBox(height: 4),
+                            const Text(
+                              'Use the faculty email and password provisioned from the backend.',
+                              style: kBodyStyle,
                             ),
                             const SizedBox(height: 16),
-                            if (_isRegisterMode) ...[
-                              TextFormField(
-                                controller: _nameController,
-                                textCapitalization: TextCapitalization.words,
-                                decoration: const InputDecoration(
-                                  labelText: 'Full Name',
-                                  prefixIcon: Icon(Icons.person_outline),
-                                ),
-                                validator: (v) => v == null || v.trim().length < 2
-                                    ? 'Enter faculty name'
-                                    : null,
-                              ),
-                              const SizedBox(height: 14),
-                              TextFormField(
-                                controller: _departmentController,
-                                decoration: const InputDecoration(
-                                  labelText: 'Department (optional)',
-                                  prefixIcon: Icon(Icons.apartment_outlined),
-                                ),
-                              ),
-                              const SizedBox(height: 14),
-                            ],
                             TextFormField(
                               controller: _emailController,
                               keyboardType: TextInputType.emailAddress,
@@ -227,9 +191,6 @@ class _FacultyLoginScreenState extends State<FacultyLoginScreen> {
                               validator: (v) {
                                 if (v == null || v.isEmpty) {
                                   return 'Password is required';
-                                }
-                                if (_isRegisterMode && v.length < 8) {
-                                  return 'Password must be at least 8 characters';
                                 }
                                 return null;
                               },
@@ -264,25 +225,7 @@ class _FacultyLoginScreenState extends State<FacultyLoginScreen> {
                                         color: Colors.white,
                                       ),
                                     )
-                                  : Text(_isRegisterMode
-                                      ? 'Create Faculty Account'
-                                      : 'Sign In'),
-                            ),
-                            const SizedBox(height: 10),
-                            TextButton(
-                              onPressed: _isLoading
-                                  ? null
-                                  : () {
-                                      setState(() {
-                                        _isRegisterMode = !_isRegisterMode;
-                                        _error = null;
-                                      });
-                                    },
-                              child: Text(
-                                _isRegisterMode
-                                    ? 'Already registered? Sign In'
-                                    : 'Need an account? Register Faculty',
-                              ),
+                                  : const Text('Sign In'),
                             ),
                           ],
                         ),

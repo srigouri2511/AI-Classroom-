@@ -301,6 +301,7 @@ test('Multi-face and multi-expression training, evaluation, and cross-app shared
         name: person.name,
         usn: person.usn,
         email: person.email,
+        password: 'Student@123',
         consent_granted: true,
         face_vectors: faceVectors,
       },

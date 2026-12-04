@@ -7,13 +7,18 @@ import {
 import {
   decryptFaceVector,
   encryptFaceVector,
+  hashPassword,
   signToken,
 } from '../utils/crypto.js';
-import { scoreProbeAgainstStudent } from '../utils/face_matching.js';
+import {
+  cosineSimilarity,
+  scoreProbeAgainstStudent,
+} from '../utils/face_matching.js';
 import {
   normalizeFaceVectorList,
   requireNonEmptyString,
   validateEmail,
+  validatePassword,
   validateUsn,
 } from '../utils/validators.js';
 
@@ -108,6 +113,7 @@ export class StudentService {
     const name = requireNonEmptyString(payload?.name, 'name', { min: 2, max: 120 });
     const usn = validateUsn(payload?.usn);
     const email = validateEmail(payload?.email);
+    const password = validatePassword(payload?.password);
 
     if (payload?.consent_granted !== true) {
       throw new ValidationError(
@@ -126,6 +132,18 @@ export class StudentService {
     }
 
     const { vectors, dimension } = normalizeFaceVectorList(payload?.face_vectors);
+    // Ensure all uploaded photos belong to the same student (self-consistency check)
+    if (vectors.length > 1) {
+      const anchor = vectors[0];
+      for (let i = 1; i < vectors.length; i++) {
+        if (cosineSimilarity(anchor, vectors[i]) < 0.65) {
+          throw new ValidationError(
+            'All uploaded photos must show the same student face. Please retake inconsistent photos.'
+          );
+        }
+      }
+    }
+
     const faceDuplicate = this._findFaceDuplicate(vectors);
     if (faceDuplicate) {
       throw new ConflictError(
@@ -161,6 +179,7 @@ export class StudentService {
       name,
       usn,
       email,
+      password_hash: hashPassword(password),
       registration_date: now,
       consent_granted: true,
       consent_timestamp: consentTimestamp,
