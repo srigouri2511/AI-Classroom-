@@ -111,8 +111,8 @@ void main() {
     });
   });
 
-  group('RegistrationDraftProvider (3-Photo Progress & Retake)', () {
-    test('tracks 3 validated photos and supports retake clearing', () {
+  group('RegistrationDraftProvider (10-Photo Progress & Retake)', () {
+    test('tracks 10 validated photos and supports retake clearing', () {
       final draft = RegistrationDraftProvider();
       draft.setStudentDetails(
         name: 'Aarav Sharma',
@@ -134,7 +134,7 @@ void main() {
         embeddingVector: List<double>.filled(128, 0.088),
       );
 
-      for (int i = 0; i < 3; i++) {
+      for (int i = 0; i < 10; i++) {
         draft.updatePhotoSlot(
           index: i,
           imageBytes: Uint8List.fromList([1, 2, 3]),
@@ -142,13 +142,13 @@ void main() {
         );
       }
 
-      expect(draft.validatedCount, 3);
+      expect(draft.validatedCount, 10);
       expect(draft.isReadyToSubmit, isTrue);
 
-      draft.clearPhotoSlot(1);
-      expect(draft.validatedCount, 2);
+      draft.clearPhotoSlot(3);
+      expect(draft.validatedCount, 9);
       expect(draft.isReadyToSubmit, isFalse);
-      expect(draft.nextPendingSlotIndex(), 1);
+      expect(draft.nextPendingSlotIndex(), 3);
     });
   });
 
@@ -220,8 +220,8 @@ void main() {
           find.byType(TextFormField).at(2), 'diya@contineo.edu');
 
       // Ensure consent is required before proceeding
-      await tester.ensureVisible(find.text('Continue to 3-Photo Capture'));
-      await tester.tap(find.text('Continue to 3-Photo Capture'));
+      await tester.ensureVisible(find.text('Continue to 10-Photo Capture'));
+      await tester.tap(find.text('Continue to 10-Photo Capture'));
       await tester.pumpAndSettle();
       expect(
         find.textContaining('Explicit facial data consent is required'),
@@ -232,11 +232,11 @@ void main() {
       await tester.ensureVisible(find.byType(CheckboxListTile));
       await tester.tap(find.byType(CheckboxListTile));
       await tester.pumpAndSettle();
-      await tester.ensureVisible(find.text('Continue to 3-Photo Capture'));
-      await tester.tap(find.text('Continue to 3-Photo Capture'));
+      await tester.ensureVisible(find.text('Continue to 10-Photo Capture'));
+      await tester.tap(find.text('Continue to 10-Photo Capture'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
-      expect(find.text('Step 3 & 4: Photos (0/3)'), findsOneWidget);
+      expect(find.text('Step 3 & 4: Photos (0/10)'), findsOneWidget);
     });
 
     testWidgets(
@@ -257,7 +257,7 @@ void main() {
         }
         if (request.url.path.endsWith('/students/register')) {
           final body = jsonDecode(request.body) as Map<String, dynamic>;
-          expect((body['face_vectors'] as List).length, 3);
+          expect((body['face_vectors'] as List).length, 10);
           return http.Response(
             jsonEncode({
               'token': 'student.jwt.token',
@@ -309,7 +309,7 @@ void main() {
         email: 'rohan@contineo.edu',
         consentGranted: true,
       );
-      for (int i = 0; i < 3; i++) {
+      for (int i = 0; i < 10; i++) {
         draft.updatePhotoSlot(
           index: i,
           imageBytes: validBytes,
@@ -321,7 +321,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Step 5 & 6: Verify & Save'), findsOneWidget);
-      expect(find.text('3 / 3'), findsOneWidget);
+      expect(find.text('10 / 10'), findsOneWidget);
 
       await tester.ensureVisible(
           find.text('Run Duplicate Check & Save Student'));

@@ -93,9 +93,9 @@ void main() {
         );
         expect(tooSmallFace.isValid, isFalse);
 
-        // 1. Validate 3 photos and collect 3 real 128-D embeddings for Student 1
+        // 1. Validate 10 photos and collect 10 real 128-D embeddings for Student 1
         final vectors1 = <List<double>>[];
-        for (int i = 0; i < 3; i++) {
+        for (int i = 0; i < 10; i++) {
           final bytes = buildStructuredFacePhoto(personSeed: 1, variant: i);
           final res = await validator.validateAndExtractEmbedding(imageBytes: bytes);
           expect(res.isValid, isTrue, reason: 'Photo $i rejected: ${res.rejectionReasons}');
@@ -154,7 +154,7 @@ void main() {
 
         // 5. Register Student 2 (distinct face) so WP2 marks Student 2 Absent
         final vectors2 = <List<double>>[];
-        for (int i = 0; i < 3; i++) {
+        for (int i = 0; i < 10; i++) {
           final bytes = buildStructuredFacePhoto(personSeed: 2, variant: i);
           final res = await validator.validateAndExtractEmbedding(imageBytes: bytes);
           expect(res.isValid, isTrue);

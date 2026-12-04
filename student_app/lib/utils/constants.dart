@@ -29,4 +29,4 @@ const TextStyle kBodyStyle = TextStyle(
   color: kTextSecondary,
 );
 
-const int kRequiredPhotoCount = 3;
+const int kRequiredPhotoCount = 10;

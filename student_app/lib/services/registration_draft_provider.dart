@@ -5,8 +5,15 @@ import '../utils/constants.dart';
 class RegistrationDraftProvider extends ChangeNotifier {
   static const List<String> _posePrompts = [
     'Look straight at the camera',
+    'Look straight with neutral expression',
     'Turn slightly left (10-15°)',
     'Turn slightly right (10-15°)',
+    'Tilt head slightly up',
+    'Tilt head slightly down',
+    'Look straight (natural lighting check)',
+    'Slight left smile or neutral',
+    'Slight right smile or neutral',
+    'Final front-facing portrait',
   ];
 
   String _name = '';

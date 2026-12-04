@@ -100,7 +100,7 @@ class _StudentRegistrationScreenState extends State<StudentRegistrationScreen> {
                     ),
                     const SizedBox(height: 6),
                     const Text(
-                      'Next, you will capture 3 live photos for facial recognition attendance.',
+                      'Next, you will capture 10 live photos for facial recognition attendance.',
                       style: kBodyStyle,
                     ),
                     const SizedBox(height: 20),
@@ -158,7 +158,7 @@ class _StudentRegistrationScreenState extends State<StudentRegistrationScreen> {
                             ),
                             const SizedBox(height: 6),
                             const Text(
-                              '3 live photos will be validated on-device to generate encrypted facial vectors linked to your USN solely for classroom attendance. Raw photos are not permanently stored.',
+                              '10 live photos will be validated on-device to generate encrypted facial vectors linked to your USN solely for classroom attendance. Raw photos are not permanently stored.',
                               style: kBodyStyle,
                             ),
                             const SizedBox(height: 8),
@@ -206,7 +206,7 @@ class _StudentRegistrationScreenState extends State<StudentRegistrationScreen> {
                     ElevatedButton.icon(
                       onPressed: _isProceeding ? null : _proceedToCamera,
                       icon: const Icon(Icons.camera_alt_outlined),
-                      label: const Text('Continue to 3-Photo Capture'),
+                      label: const Text('Continue to 10-Photo Capture'),
                     ),
                   ],
                 ),
